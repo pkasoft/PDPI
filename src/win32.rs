@@ -180,6 +180,8 @@ pub fn from_wide(slice: &[u16]) -> String {
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetModuleHandleW(lpModuleName: *const u16) -> HMODULE;
+    pub fn LoadLibraryW(lpLibFileName: *const u16) -> HMODULE;
+    pub fn GetProcAddress(hModule: HMODULE, lpProcName: *const u8) -> *const c_void;
 }
 
 #[link(name = "user32")]
@@ -225,13 +227,15 @@ extern "system" {
     pub fn SetWindowTextW(hWnd: HWND, lpString: *const u16) -> BOOL;
     pub fn SetWindowLongPtrW(hWnd: HWND, nIndex: i32, dwNewLong: isize) -> isize;
     pub fn GetWindowLongPtrW(hWnd: HWND, nIndex: i32) -> isize;
-    pub fn GetDpiForWindow(hwnd: HWND) -> UINT;
-    pub fn SetProcessDpiAwarenessContext(value: isize) -> BOOL;
+    pub fn GetDC(hWnd: HWND) -> HDC;
+    pub fn ReleaseDC(hWnd: HWND, hDC: HDC) -> i32;
+    pub fn SetProcessDPIAware() -> BOOL;
     pub fn MessageBoxW(hWnd: HWND, lpText: *const u16, lpCaption: *const u16, uType: UINT) -> i32;
 }
 
 #[link(name = "gdi32")]
 extern "system" {
+    pub fn GetDeviceCaps(hdc: HDC, index: i32) -> i32;
     pub fn CreateCompatibleDC(hdc: HDC) -> HDC;
     pub fn DeleteDC(hdc: HDC) -> BOOL;
     pub fn CreateCompatibleBitmap(hdc: HDC, cx: i32, cy: i32) -> HBITMAP;
@@ -261,16 +265,6 @@ extern "system" {
         iPitchAndFamily: DWORD,
         pszFaceName: *const u16,
     ) -> HFONT;
-}
-
-#[link(name = "dwmapi")]
-extern "system" {
-    pub fn DwmSetWindowAttribute(
-        hwnd: HWND,
-        dwAttribute: DWORD,
-        pvAttribute: *const c_void,
-        cbAttribute: DWORD,
-    ) -> i32;
 }
 
 #[link(name = "shell32")]
@@ -312,14 +306,63 @@ pub fn relaunch_as_admin() -> bool {
     (res as usize) > 32
 }
 
+pub fn init_dpi_awareness() {
+    unsafe {
+        let user32 = GetModuleHandleW(to_wide("user32.dll").as_ptr());
+        if !user32.is_null() {
+            let proc = GetProcAddress(user32, b"SetProcessDpiAwarenessContext\0".as_ptr());
+            if !proc.is_null() {
+                let func: unsafe extern "system" fn(isize) -> BOOL = std::mem::transmute(proc);
+                if func(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != 0 {
+                    return;
+                }
+            }
+        }
+        let _ = SetProcessDPIAware();
+    }
+}
+
+pub fn get_window_dpi(hwnd: HWND) -> u32 {
+    unsafe {
+        let user32 = GetModuleHandleW(to_wide("user32.dll").as_ptr());
+        if !user32.is_null() {
+            let proc = GetProcAddress(user32, b"GetDpiForWindow\0".as_ptr());
+            if !proc.is_null() {
+                let func: unsafe extern "system" fn(HWND) -> UINT = std::mem::transmute(proc);
+                let dpi = func(hwnd);
+                if dpi > 0 {
+                    return dpi;
+                }
+            }
+        }
+        let hdc = GetDC(hwnd);
+        if !hdc.is_null() {
+            let dpi = GetDeviceCaps(hdc, 88); // LOGPIXELSX
+            ReleaseDC(hwnd, hdc);
+            if dpi > 0 {
+                return dpi as u32;
+            }
+        }
+        96
+    }
+}
+
 pub fn enable_dark_titlebar(hwnd: HWND) {
     let val: BOOL = 1;
     unsafe {
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&val as *const BOOL).cast(),
-            std::mem::size_of::<BOOL>() as DWORD,
-        );
+        let dwm = LoadLibraryW(to_wide("dwmapi.dll").as_ptr());
+        if !dwm.is_null() {
+            let proc = GetProcAddress(dwm, b"DwmSetWindowAttribute\0".as_ptr());
+            if !proc.is_null() {
+                let func: unsafe extern "system" fn(HWND, DWORD, *const c_void, DWORD) -> i32 =
+                    std::mem::transmute(proc);
+                let _ = func(
+                    hwnd,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    (&val as *const BOOL).cast(),
+                    std::mem::size_of::<BOOL>() as DWORD,
+                );
+            }
+        }
     }
 }

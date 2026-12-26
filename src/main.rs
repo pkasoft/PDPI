@@ -9,7 +9,7 @@ use win32::*;
 
 fn main() {
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        init_dpi_awareness();
 
         let hinstance = GetModuleHandleW(null());
         let class_name = to_wide("PDPI_VSCODE_WINDOW");

@@ -92,7 +92,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(hwnd: HWND) -> Self {
-        let dpi = unsafe { GetDpiForWindow(hwnd) as f32 };
+        let dpi = get_window_dpi(hwnd) as f32;
         let dpi = if dpi > 0.0 { dpi / 96.0 } else { 1.0 };
 
         let mut s = Self {
