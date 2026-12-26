@@ -21,8 +21,14 @@ jobs:
       - name: Build release
         run: cargo build --release
 
+      - name: Package pdpi.exe into zip
+        shell: pwsh
+        run: Compress-Archive -Path target/release/pdpi.exe -DestinationPath pdpi.zip -Force
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" target/release/pdpi.exe --title "PDPI ${{ github.ref_name }}" --notes "PDPI ${{ github.ref_name }} — Tek dosya GoodbyeDPI yönetici (Windows x64)"
+          gh release delete "${{ github.ref_name }}" --yes 2>$null
+          gh release create "${{ github.ref_name }}" pdpi.zip --title "PDPI ${{ github.ref_name }}" --notes "PDPI ${{ github.ref_name }} — Tek dosya GoodbyeDPI yönetici (Windows x64)"
