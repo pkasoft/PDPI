@@ -1,0 +1,14 @@
+[package]
+name = "pdpi"
+version = "0.1.0"
+edition = "2021"
+description = "Tiny single-file GoodbyeDPI wrapper and automatic Windows service manager with a VS Code-inspired UI"
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
