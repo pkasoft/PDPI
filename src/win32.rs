@@ -48,9 +48,16 @@ pub const WM_ERASEBKGND: UINT = 0x0014;
 pub const WM_SETCURSOR: UINT = 0x0020;
 pub const WM_GETMINMAXINFO: UINT = 0x0024;
 pub const WM_SETFONT: UINT = 0x0030;
+pub const WM_KEYDOWN: UINT = 0x0100;
+pub const WM_CHAR: UINT = 0x0102;
 pub const WM_COMMAND: UINT = 0x0111;
 pub const WM_TIMER: UINT = 0x0113;
 pub const WM_CTLCOLOREDIT: UINT = 0x0133;
+pub const EM_SETSEL: UINT = 0x00B1;
+pub const VK_CONTROL: i32 = 0x11;
+pub const CF_UNICODETEXT: UINT = 13;
+pub const GMEM_MOVEABLE: UINT = 0x0002;
+pub const GWLP_WNDPROC: i32 = -4;
 pub const WM_MOUSEMOVE: UINT = 0x0200;
 pub const WM_LBUTTONDOWN: UINT = 0x0201;
 pub const WM_LBUTTONUP: UINT = 0x0202;
@@ -182,6 +189,10 @@ extern "system" {
     pub fn GetModuleHandleW(lpModuleName: *const u16) -> HMODULE;
     pub fn LoadLibraryW(lpLibFileName: *const u16) -> HMODULE;
     pub fn GetProcAddress(hModule: HMODULE, lpProcName: *const u8) -> *const c_void;
+    pub fn GlobalAlloc(uFlags: UINT, dwBytes: usize) -> *mut c_void;
+    pub fn GlobalLock(hMem: *mut c_void) -> *mut c_void;
+    pub fn GlobalUnlock(hMem: *mut c_void) -> BOOL;
+    pub fn GlobalFree(hMem: *mut c_void) -> *mut c_void;
 }
 
 #[link(name = "user32")]
@@ -227,6 +238,18 @@ extern "system" {
     pub fn SetWindowTextW(hWnd: HWND, lpString: *const u16) -> BOOL;
     pub fn SetWindowLongPtrW(hWnd: HWND, nIndex: i32, dwNewLong: isize) -> isize;
     pub fn GetWindowLongPtrW(hWnd: HWND, nIndex: i32) -> isize;
+    pub fn CallWindowProcW(
+        lpPrevWndFunc: isize,
+        hWnd: HWND,
+        Msg: UINT,
+        wParam: WPARAM,
+        lParam: LPARAM,
+    ) -> LRESULT;
+    pub fn GetKeyState(nVirtKey: i32) -> i16;
+    pub fn OpenClipboard(hWndNewOwner: HWND) -> BOOL;
+    pub fn EmptyClipboard() -> BOOL;
+    pub fn SetClipboardData(uFormat: UINT, hMem: *mut c_void) -> *mut c_void;
+    pub fn CloseClipboard() -> BOOL;
     pub fn GetDC(hWnd: HWND) -> HDC;
     pub fn ReleaseDC(hWnd: HWND, hDC: HDC) -> i32;
     pub fn SetProcessDPIAware() -> BOOL;
@@ -284,6 +307,37 @@ pub const GWLP_USERDATA: i32 = -21;
 
 pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
+}
+
+pub fn copy_to_clipboard(hwnd: HWND, text: &str) -> bool {
+    let wide = to_wide(text);
+    let byte_len = wide.len() * std::mem::size_of::<u16>();
+    unsafe {
+        if OpenClipboard(hwnd) == 0 {
+            return false;
+        }
+        EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
+        if hmem.is_null() {
+            CloseClipboard();
+            return false;
+        }
+        let ptr = GlobalLock(hmem) as *mut u16;
+        if ptr.is_null() {
+            GlobalFree(hmem);
+            CloseClipboard();
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+        GlobalUnlock(hmem);
+        if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
+            GlobalFree(hmem);
+            CloseClipboard();
+            return false;
+        }
+        CloseClipboard();
+        true
+    }
 }
 
 pub fn relaunch_as_admin() -> bool {

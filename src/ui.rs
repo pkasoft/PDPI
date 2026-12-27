@@ -58,6 +58,7 @@ enum HitId {
     BtnRefresh,
     BtnElevate,
     BtnClearLogs,
+    BtnCopyArgs,
 }
 
 #[derive(Clone)]
@@ -191,6 +192,8 @@ impl AppState {
                 null_mut(),
             );
             SendMessageW(self.edit_hwnd, WM_SETFONT, self.font_mono as WPARAM, 1);
+            let orig = SetWindowLongPtrW(self.edit_hwnd, GWLP_WNDPROC, edit_subclass_proc as isize);
+            SetWindowLongPtrW(self.edit_hwnd, GWLP_USERDATA, orig);
         }
         self.layout_children();
     }
@@ -211,9 +214,10 @@ impl AppState {
         let pad = self.s(18);
 
         if self.active_tab == ActivityTab::Profiles {
+            let copy_w = self.s(78);
             let box_x = ed_x + pad + self.s(14);
             let box_y = tab_h + pad + self.s(92) + self.s(40);
-            let box_w = (ed_w - pad * 2 - self.s(28)).max(self.s(120));
+            let box_w = (ed_w - pad * 2 - self.s(36) - copy_w).max(self.s(100));
             let box_h = self.s(22);
             unsafe {
                 ShowWindow(self.edit_hwnd, SW_SHOW);
@@ -384,6 +388,14 @@ impl AppState {
             HitId::BtnClearLogs => {
                 self.backend.clear_logs();
                 self.term_scroll = 0;
+            }
+            HitId::BtnCopyArgs => {
+                self.sync_args_from_edit();
+                if copy_to_clipboard(self.hwnd, &self.custom_args) {
+                    self.backend.log("Parametreler panoya kopyalandı.");
+                } else {
+                    self.backend.log("HATA: Panoya kopyalanamadı.");
+                }
             }
             HitId::None => {}
         }
@@ -720,13 +732,22 @@ impl AppState {
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
 
+        let copy_w = self.s(78);
         let box_rect = rect(
             x + pad + self.s(10),
+            cy + self.s(36),
+            x + pad + cw - self.s(18) - copy_w,
+            cy + self.s(66),
+        );
+        draw_bordered_rect(hdc, box_rect, COL_INPUT_BG, COL_CARD_BORDER, self.s(4));
+
+        let copy_r = rect(
+            box_rect.right + self.s(8),
             cy + self.s(36),
             x + pad + cw - self.s(10),
             cy + self.s(66),
         );
-        draw_bordered_rect(hdc, box_rect, COL_INPUT_BG, COL_CARD_BORDER, self.s(4));
+        self.draw_button(hdc, copy_r, "Kopyala", HitId::BtnCopyArgs, COL_BTN_SEC, COL_BTN_SEC_HOVER);
 
         let btn_y = cy + self.s(80);
         let btn_h = self.s(32);
@@ -1103,6 +1124,23 @@ fn draw_text(hdc: HDC, text: &str, mut r: RECT, font: HFONT, col: COLORREF, fmt:
         DrawTextW(hdc, wide.as_ptr(), -1, &mut r, fmt | DT_NOPREFIX);
         SelectObject(hdc, old_f);
     }
+}
+
+pub unsafe extern "system" fn edit_subclass_proc(
+    hwnd: HWND,
+    msg: UINT,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let orig = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if msg == WM_KEYDOWN && wparam == b'A' as WPARAM && (GetKeyState(VK_CONTROL) < 0) {
+        SendMessageW(hwnd, EM_SETSEL, 0, -1);
+        return 0;
+    }
+    if msg == WM_CHAR && wparam == 1 {
+        return 0;
+    }
+    CallWindowProcW(orig, hwnd, msg, wparam, lparam)
 }
 
 pub unsafe extern "system" fn wnd_proc(
